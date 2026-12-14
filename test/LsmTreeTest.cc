@@ -322,3 +322,31 @@ TEST_F(LsmTreeTest, DataSurvivesRestartAfterCompaction) {
     EXPECT_EQ(*lsm.get("persistent_key4"), "persistent_value4");
   }
 }
+
+TEST_F(LsmTreeTest, CompactionPreservesKeysAfterDuplicateInOlderSSTable) {
+  LsmTree lsm(database_name_);
+
+  std::string large_value(constants::kMemTableFlushThreshold, 'x');
+
+  // SSTable 1 has keys before and after a key ("dup") that will be overwritten.
+  lsm.put("aaa", "from_sst1");
+  lsm.put("dup", "old_value");
+  lsm.put("zzz", "must_not_be_lost");
+  lsm.put("trigger1", large_value);
+
+  // SSTable 2 overwrites "dup" but does NOT contain "zzz".
+  lsm.put("dup", "new_value");
+  lsm.put("trigger2", large_value);
+
+  lsm.put("k3", "v3");
+  lsm.put("trigger3", large_value);
+
+  lsm.put("k4", "v4");
+  lsm.put("trigger4", large_value);  // Triggers compaction
+
+  EXPECT_EQ(*lsm.get("aaa"), "from_sst1");
+  EXPECT_EQ(*lsm.get("dup"), "new_value");
+  auto zzz = lsm.get("zzz");
+  ASSERT_TRUE(zzz.has_value()) << "Key after duplicate in older SSTable was lost";
+  EXPECT_EQ(*zzz, "must_not_be_lost");
+}

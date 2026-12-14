@@ -5,7 +5,6 @@
 
 inline uint32_t hash32(const std::string_view data) {
   return ::XXH32(data.data(), data.size(), 0);
-  ;
 }
 
 inline size_t xxhash64(const std::string_view data) {

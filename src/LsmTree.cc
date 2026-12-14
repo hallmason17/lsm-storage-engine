@@ -127,8 +127,11 @@ std::expected<void, StorageError> LsmTree::load_ssts() {
     std::string line;
     while (std::getline(metafile, line)) {
       if (line.contains(".sst")) {
+        auto sst_path = metadata_file_name_.has_parent_path()
+                            ? metadata_file_name_.parent_path() / line
+                            : std::filesystem::path(line);
         auto result =
-            SSTable::open(std::string(line))
+            SSTable::open(sst_path)
                 .and_then(
                     [&](SSTable table) -> std::expected<void, StorageError> {
                       ss_tables_.emplace_back(std::move(table));
@@ -271,14 +274,25 @@ std::expected<void, StorageError> LsmTree::maybe_compact() {
 
   // Block as the temporary buffer.
   Block block;
-  std::optional<merge_helper> prev = std::nullopt;
+  std::optional<std::string> prev_key = std::nullopt;
   while (!queue.empty()) {
     auto top = queue.top();
     queue.pop();
     if (!top.kv.has_value()) {
       continue;
     }
-    if (prev != std::nullopt && top.kv->first == prev->kv->first) {
+
+    // Advance the iterator for this SSTable and reinsert into the queue,
+    // even if the current key is a duplicate that we skip.
+    auto next = top.sst->next();
+    if (!next) {
+      return std::unexpected(next.error());
+    }
+    if (next->has_value()) {
+      queue.push({std::move(next.value()), top.index, top.sst});
+    }
+
+    if (prev_key.has_value() && top.kv->first == *prev_key) {
       continue;
     }
 
@@ -297,15 +311,7 @@ std::expected<void, StorageError> LsmTree::maybe_compact() {
       }
     }
 
-    // Advance the iterator for this SSTable, reinsert into the queue.
-    auto next = top.sst->next();
-    if (!next) {
-      return std::unexpected(next.error());
-    }
-    if (next->has_value()) {
-      queue.push({std::move(next.value()), top.index, top.sst});
-    }
-    prev = top;
+    prev_key = std::move(top.kv->first);
   }
 
   // Write leftover to the new SSTable.

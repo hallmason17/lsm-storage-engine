@@ -32,8 +32,8 @@ class Wal {
   /**
    * @brief Append a record to the log.
    *
-   * Always written to the kernel. fdatasync runs if sync is true, or when
-   * unsynced bytes hit kWalSyncThreshold (group commit).
+   * Always written to the kernel. Flushes to disk immediately if sync is true,
+   * otherwise synced asynchronously by the background fsync thread.
    */
   std::expected<void, StorageError> write(std::string_view key,
                                           std::string_view value,

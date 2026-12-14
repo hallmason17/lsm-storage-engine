@@ -111,7 +111,7 @@ class SSTable {
           size(this->min_key.size() + sizeof(uint32_t) + this->max_key.size() +
                sizeof(uint32_t)) {
       // Serialized size in bytes:
-      // [num_entries:4][min_key_len:4][min_key][max_key_len:4][max_key]
+      // [min_key_len:4][min_key][max_key_len:4][max_key]
     }
   };
   struct Footer {
