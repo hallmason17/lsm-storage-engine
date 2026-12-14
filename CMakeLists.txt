@@ -15,6 +15,10 @@ endif()
 include(FetchContent)
 enable_testing()
 
+if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+endif()
+
 FetchContent_Declare(
 xxHash
 GIT_REPOSITORY https://github.com/Cyan4973/xxHash.git
@@ -35,7 +39,6 @@ add_library(lsm
 target_include_directories(lsm PUBLIC src)
 
 target_link_libraries(lsm PRIVATE xxHash::xxhash)
-find_package(ZLIB REQUIRED)
 
 # Warnings and errors
 target_compile_options(lsm PRIVATE

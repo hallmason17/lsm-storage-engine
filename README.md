@@ -17,7 +17,7 @@ C++23 implementation of a Log-Structured Merge-tree.
 ```bash
 cmake -B build && cmake --build build
 ./build/test/lsm_test    # tests
-./build/lsmtree             # 10K puts/gets benchmark
+./build/lsmtree          # 100K puts/gets benchmark
 ```
 
 Debug build enables ASan + UBSan:

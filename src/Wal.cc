@@ -26,16 +26,15 @@ Wal::Wal(std::filesystem::path filename) : path_{std::move(filename)} {
   if (!open_file()) {
     throw std::runtime_error("Unable to open WAL");
   }
-  fsync_thread = std::jthread([&](std::stop_token tok) { fsync_worker(tok); });
+  fsync_thread =
+      std::jthread([this](std::stop_token tok) { fsync_worker(tok); });
 }
 void Wal::fsync_worker(std::stop_token tok) {
   std::condition_variable_any cond;
   std::mutex mu;
   while (!tok.stop_requested()) {
-    if (auto to_sync = unsynced_.exchange(0, std::memory_order_relaxed);
-        to_sync > 0) {
+    if (unsynced_.load(std::memory_order_relaxed) > 0) {
       if (auto res = fsync(); !res) {
-        unsynced_.fetch_add(to_sync, std::memory_order_relaxed);
         std::println(stderr, "{}", res.error().message);
       }
       std::this_thread::yield();
@@ -49,26 +48,47 @@ void Wal::fsync_worker(std::stop_token tok) {
 }
 
 Wal::~Wal() {
-  fsync_thread.request_stop();
-  fsync_thread.join();
+  if (fsync_thread.joinable()) {
+    fsync_thread.request_stop();
+    fsync_thread.join();
+  }
   close_file();
 }
 
-Wal::Wal(Wal&& other) noexcept
-    : path_{std::move(other.path_)},
-      fd_{std::exchange(other.fd_, -1)},
-      unsynced_{other.unsynced_.exchange(0)},
-      fsync_thread(std::move(other.fsync_thread)) {}
+Wal::Wal(Wal&& other) noexcept {
+  if (other.fsync_thread.joinable()) {
+    other.fsync_thread.request_stop();
+    other.fsync_thread.join();
+  }
+  path_ = std::move(other.path_);
+  fd_ = std::exchange(other.fd_, -1);
+  unsynced_.store(other.unsynced_.exchange(0, std::memory_order_relaxed),
+                  std::memory_order_relaxed);
+  if (fd_ != -1) {
+    fsync_thread =
+        std::jthread([this](std::stop_token tok) { fsync_worker(tok); });
+  }
+}
 
 Wal& Wal::operator=(Wal&& other) noexcept {
   if (this != &other) {
-    fsync_thread.request_stop();
-    fsync_thread.join();
+    if (fsync_thread.joinable()) {
+      fsync_thread.request_stop();
+      fsync_thread.join();
+    }
+    if (other.fsync_thread.joinable()) {
+      other.fsync_thread.request_stop();
+      other.fsync_thread.join();
+    }
     close_file();
     path_ = std::move(other.path_);
     fd_ = std::exchange(other.fd_, -1);
-    unsynced_.exchange(other.unsynced_);
-    fsync_thread = std::move(other.fsync_thread);
+    unsynced_.store(other.unsynced_.exchange(0, std::memory_order_relaxed),
+                    std::memory_order_relaxed);
+    if (fd_ != -1) {
+      fsync_thread =
+          std::jthread([this](std::stop_token tok) { fsync_worker(tok); });
+    }
   }
   return *this;
 }
@@ -135,7 +155,12 @@ std::expected<void, StorageError> Wal::fsync() const {
   if (unsynced == 0) {
     return {};
   }
-  if (::fdatasync(fd_) == -1) {
+#ifdef __APPLE__
+  int rc = ::fsync(fd_);
+#else
+  int rc = ::fdatasync(fd_);
+#endif
+  if (rc == -1) {
     unsynced_.fetch_add(unsynced, std::memory_order_relaxed);
     return std::unexpected{StorageError::file_write(path())};
   }

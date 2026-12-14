@@ -5,11 +5,13 @@
 #include "utils/CheckSum.h"
 namespace lsm {
 void BloomFilter::add(const std::string_view key) {
+  if (bits_.empty()) return;
   for (const auto bit : get_hashes(key)) {
     bits_[bit] = true;
   }
-}  // namespace lsm_storage_engine
+}
 bool BloomFilter::contains(const std::string_view key) {
+  if (bits_.empty()) return false;
   for (const auto bit : get_hashes(key)) {
     if (!bits_[bit]) return false;
   }

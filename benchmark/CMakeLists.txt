@@ -8,5 +8,5 @@ FetchContent_MakeAvailable(googlebenchmark)
 
 add_executable(lsm_bench
 )
-target_link_libraries(lsm_bench lsm_lib benchmark::benchmark_main)
+target_link_libraries(lsm_bench lsm benchmark::benchmark_main)
 

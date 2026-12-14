@@ -65,6 +65,8 @@ void SSTable::close_file() {
   }
   if (mapped_data_.data() != nullptr) {
     ::munmap(mapped_data_.data(), file_size_);
+    mapped_data_ = {};
+    file_size_ = 0;
   }
 }
 
@@ -292,6 +294,9 @@ std::expected<SSTable::Header, StorageError> SSTable::read_header() {
   file_pos_ = 0;
   auto header =
       ensure_mapped().and_then([&] -> std::expected<Header, StorageError> {
+        if (mapped_data_.size() < 2 * sizeof(uint32_t)) {
+          return std::unexpected{StorageError::file_read(path())};
+        }
         uint32_t min_key_len{0};
         uint32_t max_key_len{0};
 
@@ -398,7 +403,7 @@ std::expected<size_t, StorageError> SSTable::write_index() {
 
   for (const auto& [key, fpos] : index()) {
     auto keylen = static_cast<uint32_t>(key.size());
-    // Format: [key_len:8][key:key_len][fpos:8]
+    // Format: [key_len:4][key:key_len][fpos:8]
     append(&keylen, sizeof(keylen));
     append(key.data(), key.size());
     append(&fpos, sizeof(fpos));
@@ -479,8 +484,14 @@ std::expected<BloomFilter, StorageError> SSTable::read_bloom_filter() {
   if (!bloom_filter_.bits().empty()) {
     return bloom_filter_;
   }
+  if (auto res = ensure_mapped(); !res) {
+    return std::unexpected{res.error()};
+  }
   // After header
   file_pos_ = static_cast<off_t>(header_.size);
+  if (static_cast<size_t>(file_pos_) + sizeof(size_t) > mapped_data_.size()) {
+    return std::unexpected{StorageError::file_read(path())};
+  }
   size_t bf_size{0};
   ::memcpy(&bf_size, mapped_data_.data() + file_pos_, sizeof(bf_size));
 
